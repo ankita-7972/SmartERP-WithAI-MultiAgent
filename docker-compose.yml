@@ -1,0 +1,36 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: smarterp_postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: smarterp
+      POSTGRES_PASSWORD: smarterp_dev_pass
+      POSTGRES_DB: smarterp_ai
+    ports:
+      - "5432:5432"
+    volumes:
+      - smarterp_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U smarterp -d smarterp_ai"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: redis:7-alpine
+    container_name: smarterp_redis
+    restart: unless-stopped
+    ports:
+      - "6379:6379"
+    volumes:
+      - smarterp_redisdata:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  smarterp_pgdata:
+  smarterp_redisdata:

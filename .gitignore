@@ -1,0 +1,19 @@
+# Dependencies
+node_modules/
+ai-engine/.venv/
+ai-engine/__pycache__/
+**/__pycache__/
+*.pyc
+
+# Builds
+frontend/dist/
+
+# Environment Secrets
+.env
+backend/.env
+ai-engine/.env
+frontend/.env
+
+# OS & Logs
+.DS_Store
+*.log

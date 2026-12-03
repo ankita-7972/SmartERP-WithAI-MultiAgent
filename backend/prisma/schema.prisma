@@ -1,0 +1,161 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ============================================================================
+// PHASE 1 FOUNDATION SCHEMA (Core Organization, RBAC, Users, Audit & AI Logs)
+// Additional ERP domain models (Inventory, Sales, CRM, Purchase, Finance, HR)
+// will be migrated incrementally in Phase 2 & Phase 3.
+// ============================================================================
+
+enum ActorType {
+  USER
+  AI_AGENT
+  SYSTEM
+}
+
+model Organization {
+  id           String   @id @default(uuid()) @db.Uuid
+  name         String   @db.VarChar(160)
+  code         String   @unique @db.VarChar(40)
+  baseCurrency String   @default("USD") @map("base_currency") @db.VarChar(3)
+  isActive     Boolean  @default(true) @map("is_active")
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz()
+  updatedAt    DateTime @updatedAt @map("updated_at") @db.Timestamptz()
+
+  users          User[]
+  roles          Role[]
+  auditLogs      AuditLog[]
+  aiActivityLogs AIActivityLog[]
+
+  @@map("organizations")
+}
+
+model Role {
+  id             String       @id @default(uuid()) @db.Uuid
+  organizationId String       @map("organization_id") @db.Uuid
+  code           String       @db.VarChar(50) // SUPER_ADMIN, ADMIN, MANAGER, SALES_EXECUTIVE, PURCHASE_EXECUTIVE, ACCOUNTANT, HR_MANAGER, INVENTORY_MANAGER, SUPPORT_EXECUTIVE
+  name           String       @db.VarChar(100)
+  description    String?      @db.Text
+  isSystemRole   Boolean      @default(false) @map("is_system_role")
+  createdAt      DateTime     @default(now()) @map("created_at") @db.Timestamptz()
+  updatedAt      DateTime     @updatedAt @map("updated_at") @db.Timestamptz()
+
+  organization    Organization     @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  rolePermissions RolePermission[]
+  userRoles       UserRole[]
+
+  @@unique([organizationId, code])
+  @@map("roles")
+}
+
+model Permission {
+  id          String   @id @default(uuid()) @db.Uuid
+  code        String   @unique @db.VarChar(100) // e.g., inventory:product:read
+  module      String   @db.VarChar(50)
+  resource    String   @db.VarChar(50)
+  action      String   @db.VarChar(50)
+  description String?  @db.Text
+
+  rolePermissions RolePermission[]
+
+  @@index([module])
+  @@map("permissions")
+}
+
+model RolePermission {
+  roleId       String @map("role_id") @db.Uuid
+  permissionId String @map("permission_id") @db.Uuid
+
+  role       Role       @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permission Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+
+  @@id([roleId, permissionId])
+  @@map("role_permissions")
+}
+
+model User {
+  id                  String    @id @default(uuid()) @db.Uuid
+  organizationId      String    @map("organization_id") @db.Uuid
+  email               String    @db.VarChar(255)
+  passwordHash        String    @map("password_hash") @db.VarChar(255)
+  fullName            String    @map("full_name") @db.VarChar(150)
+  isActive            Boolean   @default(true) @map("is_active")
+  failedLoginAttempts Int       @default(0) @map("failed_login_attempts")
+  lockedUntil         DateTime? @map("locked_until") @db.Timestamptz()
+  lastLoginAt         DateTime? @map("last_login_at") @db.Timestamptz()
+  deletedAt           DateTime? @map("deleted_at") @db.Timestamptz()
+  createdAt           DateTime  @default(now()) @map("created_at") @db.Timestamptz()
+  updatedAt           DateTime  @updatedAt @map("updated_at") @db.Timestamptz()
+
+  organization   Organization    @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  userRoles      UserRole[]
+  auditLogs      AuditLog[]
+  aiActivityLogs AIActivityLog[]
+
+  @@unique([organizationId, email])
+  @@index([email])
+  @@map("users")
+}
+
+model UserRole {
+  userId     String   @map("user_id") @db.Uuid
+  roleId     String   @map("role_id") @db.Uuid
+  assignedAt DateTime @default(now()) @map("assigned_at") @db.Timestamptz()
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role Role @relation(fields: [roleId], references: [id], onDelete: Cascade)
+
+  @@id([userId, roleId])
+  @@map("user_roles")
+}
+
+model AuditLog {
+  id             String    @id @default(uuid()) @db.Uuid
+  organizationId String    @map("organization_id") @db.Uuid
+  actorType      ActorType @map("actor_type")
+  actorUserId    String?   @map("actor_user_id") @db.Uuid
+  agentName      String?   @map("agent_name") @db.VarChar(80)
+  action         String    @db.VarChar(100)
+  entityType     String    @map("entity_type") @db.VarChar(80)
+  entityId       String?   @map("entity_id") @db.VarChar(100)
+  beforeState    Json?     @map("before_state")
+  afterState     Json?     @map("after_state")
+  ipAddress      String?   @map("ip_address") @db.VarChar(64)
+  traceId        String    @map("trace_id") @db.VarChar(100)
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz()
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  actorUser    User?        @relation(fields: [actorUserId], references: [id], onDelete: SetNull)
+
+  @@index([organizationId, entityType, entityId])
+  @@index([createdAt(sort: Desc)])
+  @@index([traceId])
+  @@map("audit_logs")
+}
+
+model AIActivityLog {
+  id             String   @id @default(uuid()) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  userId         String?  @map("user_id") @db.Uuid
+  agentName      String   @map("agent_name") @db.VarChar(80)
+  actionType     String   @map("action_type") @db.VarChar(80)
+  inputSummary   String   @map("input_summary") @db.Text
+  outputSummary  String?  @map("output_summary") @db.Text
+  status         String   @db.VarChar(40)
+  latencyMs      Int?     @map("latency_ms")
+  traceId        String   @map("trace_id") @db.VarChar(100)
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz()
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  user         User?        @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([traceId])
+  @@index([agentName, createdAt(sort: Desc)])
+  @@map("ai_activity_logs")
+}
